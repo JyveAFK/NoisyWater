@@ -173,6 +173,22 @@ func _test_beach() -> void:
 			high = maxf(high, z)
 			low = minf(low, z)
 		_check(fastest < 4.0 and high - low > 0.4, "every %.1f s: moves %.1f m, at most %.1f m/s" % [period, high - low, fastest])
+	# Round the pointed headland, waves must not be squeezed into steep, narrow ridges.
+	# Measured before the depth was smoothed: 0.82. After: 0.51.
+	camera.global_position = Vector3(110.0, 3.0, 50.0)
+	sea.shore_period = 7.0
+	await _wait_for_ground(sea)
+	var steepest: float = 0.0
+	for i: int in 12:
+		await _frames(35)
+		for x: int in range(95, 135):
+			for z: int in range(35, 70):
+				if sea.get_water_depth(float(x), float(z)) > 0.6:
+					var here: float = sea.get_water_height(Vector3(float(x), 0.0, float(z)))
+					var east: float = sea.get_water_height(Vector3(float(x) + 0.5, 0.0, float(z))) - here
+					var south: float = sea.get_water_height(Vector3(float(x), 0.0, float(z) + 0.5)) - here
+					steepest = maxf(steepest, Vector2(east, south).length() / 0.5)
+	_check(steepest < 0.65, "waves round a sharp point are not too steep (%.2f)" % steepest)
 	for node: Node in [sea, ground, camera]:
 		node.free()
 

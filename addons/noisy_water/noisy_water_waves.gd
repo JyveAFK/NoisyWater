@@ -107,16 +107,31 @@ func _swash(x: float, z: float, angle: float, slope: float) -> float:
 	return minf(shore.x * 0.6, slope * swash_reach) * (size * run - 0.15)
 
 
-func _shore_wave(x: float, z: float, depth: float) -> float:
-	if shore.x <= 0.0 or depth > shore.w or depth < -2.5:
-		return 0.0
+## Depth averaged over some 6 m, and how it changes in x and z.
+func _smooth_depth(x: float, z: float, here: float) -> Vector3:
 	const STEP: float = 3.0
-	var grad: Vector2 = Vector2(float(depth_at.call(x + STEP, z)) - float(depth_at.call(x - STEP, z)),
-			float(depth_at.call(x, z + STEP)) - float(depth_at.call(x, z - STEP))) / (2.0 * STEP)
-	var root: float = sqrt(maxf(depth, 0.0) + 0.25)
+	var w: float = depth_at.call(x - STEP, z)
+	var e: float = depth_at.call(x + STEP, z)
+	var n: float = depth_at.call(x, z - STEP)
+	var s: float = depth_at.call(x, z + STEP)
+	var nw: float = depth_at.call(x - STEP, z - STEP)
+	var ne: float = depth_at.call(x + STEP, z - STEP)
+	var sw: float = depth_at.call(x - STEP, z + STEP)
+	var se: float = depth_at.call(x + STEP, z + STEP)
+	return Vector3((4.0 * here + 2.0 * (w + e + n + s) + nw + ne + sw + se) / 16.0,
+			(2.0 * (e - w) + ne + se - nw - sw) / (8.0 * STEP), (2.0 * (s - n) + sw + se - nw - ne) / (8.0 * STEP))
+
+
+func _shore_wave(x: float, z: float, depth: float) -> float:
+	if shore.x <= 0.0 or depth > shore.w + 2.0 or depth < -2.5:
+		return 0.0
+	var even: Vector3 = _smooth_depth(x, z, depth)
+	var slope: float = Vector2(even.y, even.z).length()
+	var root: float = sqrt(maxf(even.x, 0.0) + 0.25)
 	var vary: float = _shore_variation(x, z)
-	var angle: float = shore.y + shore.z * root + vary * 2.5
-	var a: float = shore.x * (1.0 + 0.3 * vary) * (1.0 - smoothstep(shore.w * 0.35, shore.w, depth)) * smoothstep(-2.5, -1.0, depth)
-	a *= 1.0 - smoothstep(1.2, 3.0, grad.length() * shore.z * 0.5 / root)
-	var edge: float = _swash(x, z, angle, grad.length()) * smoothstep(-2.5, -1.0, depth)
-	return lerpf(a * (_shore_profile(angle) - 0.3), edge, smoothstep(0.6, 0.05, depth))
+	var angle: float = shore.y + shore.z * (root - maxf(-even.x, 0.0) * 0.35) + vary * 2.5
+	var a: float = shore.x * (1.0 + 0.3 * vary) * (1.0 - smoothstep(shore.w * 0.35, shore.w, even.x)) * (1.0 - smoothstep(shore.w, shore.w + 2.0, depth))
+	a *= smoothstep(-2.5, -1.0, depth)
+	a *= 1.0 - smoothstep(0.7, 2.2, slope * shore.z * 0.5 / root)
+	var edge: float = _swash(x, z, angle, slope) * smoothstep(-2.5, -1.0, depth)
+	return lerpf(a * (_shore_profile(angle) - 0.3), edge, 1.0 - smoothstep(0.05, 0.6, depth))

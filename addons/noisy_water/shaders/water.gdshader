@@ -52,9 +52,9 @@ vec3 ripple_at(vec2 p) {
 
 void vertex() {
 	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	blur = endless ? length(VERTEX.xz) * 0.04 : 0.0;
+	blur = endless ? length(VERTEX.xz) * 0.028 : 0.0;
 	float depth = water_depth(at.xz);
-	VERTEX.y += swell(at.xz, depth, blur).x + shore_wave(at.xz, depth).x + ripple_at(at.xz).z;
+	VERTEX.y += swell(at.xz, depth, blur).x + shore_wave(at.xz, depth, blur).x + ripple_at(at.xz).z;
 	at.y = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
 	if (endless) {
@@ -118,7 +118,7 @@ void fragment() {
 
 	// The shape: large waves, ripples of objects, and small waves from a texture.
 	vec3 big = swell(at.xz, depth, away * 0.006);
-	vec4 beach = shore_wave(at.xz, depth);
+	vec4 beach = shore_wave(at.xz, depth, away * 0.006);
 	vec3 ripple = ripple_at(at.xz);
 	vec2 slope = big.yz + beach.yz + ripple.xy;
 	vec2 uv = world / detail_size;
