@@ -27,16 +27,35 @@ float ground_weight(vec2 at, vec4 area) {
 
 float water_depth(vec2 at) {
 	vec2 world = at + world_wrap;
-	float w = ground_weight(at, ground_far_area);
+	float near = ground_weight(at, ground_near_area);
 	float depth = open_depth;
-	if (w > 0.0) {
-		depth = mix(depth, textureLod(ground_far, world / ground_far_area.z, 0.0).r, w);
+	if (near < 1.0) {
+		float w = ground_weight(at, ground_far_area);
+		if (w > 0.0) {
+			depth = mix(depth, textureLod(ground_far, world / ground_far_area.z, 0.0).r, w);
+		}
 	}
-	w = ground_weight(at, ground_near_area);
-	if (w > 0.0) {
-		depth = mix(depth, textureLod(ground_near, world / ground_near_area.z, 0.0).r, w);
+	if (near > 0.0) {
+		depth = mix(depth, textureLod(ground_near, world / ground_near_area.z, 0.0).r, near);
 	}
 	return depth;
+}
+
+const float SMOOTH_STEP = 3.0; // Metres between the depths that are averaged.
+
+// Depth averaged over some 6 m round a place, and how it changes in x and z. The map is made of straight pieces;
+// waves that followed it exactly would show its corners, and bunch up round every sharp piece of land.
+vec3 smooth_depth(vec2 at, float here) {
+	float w = water_depth(at + vec2(-SMOOTH_STEP, 0.0));
+	float e = water_depth(at + vec2(SMOOTH_STEP, 0.0));
+	float n = water_depth(at + vec2(0.0, -SMOOTH_STEP));
+	float s = water_depth(at + vec2(0.0, SMOOTH_STEP));
+	float nw = water_depth(at + vec2(-SMOOTH_STEP, -SMOOTH_STEP));
+	float ne = water_depth(at + vec2(SMOOTH_STEP, -SMOOTH_STEP));
+	float sw = water_depth(at + vec2(-SMOOTH_STEP, SMOOTH_STEP));
+	float se = water_depth(at + vec2(SMOOTH_STEP, SMOOTH_STEP));
+	return vec3((4.0 * here + 2.0 * (w + e + n + s) + nw + ne + sw + se) / 16.0,
+			(2.0 * (e - w) + ne + se - nw - sw) / (8.0 * SMOOTH_STEP), (2.0 * (s - n) + sw + se - nw - ne) / (8.0 * SMOOTH_STEP));
 }
 
 // Swells: height, and slope in x and z. blur is the size (m) of detail that is too fine to draw here.
@@ -82,23 +101,25 @@ float swash(vec2 at, float angle, float slope) {
 // Waves that roll towards shallower water and run up the beach. Their speed follows from the depth, as in real
 // shallow water, so the crests bend to follow the shore.
 // Returns height, slope in x and z, and the angle (0 at the crest, growing after it has passed).
-vec4 shore_wave(vec2 at, float depth) {
-	if (shore.x <= 0.0 || depth > shore.w || depth < -2.5) {
+vec4 shore_wave(vec2 at, float depth, float blur) {
+	if (shore.x <= 0.0 || depth > shore.w + 2.0 || depth < -2.5) {
 		return vec4(0.0);
 	}
-	const float STEP = 3.0;
-	vec2 grad = vec2(water_depth(at + vec2(STEP, 0.0)) - water_depth(at - vec2(STEP, 0.0)),
-			water_depth(at + vec2(0.0, STEP)) - water_depth(at - vec2(0.0, STEP))) / (2.0 * STEP);
-	float root = sqrt(max(depth, 0.0) + 0.25);
+	vec3 even = smooth_depth(at, depth);
+	float root = sqrt(max(even.x, 0.0) + 0.25);
+	float inland = max(-even.x, 0.0) * 0.35; // Reaches the inner end of a narrow inlet a little later.
 	float vary = shore_variation(at);
-	float angle = shore.y + shore.z * root + vary * 2.5;
-	vec2 angle_grad = depth > 0.0 ? grad * shore.z * 0.5 / root : vec2(0.0);
-	float a = shore.x * (1.0 + 0.3 * vary) * (1.0 - smoothstep(shore.w * 0.35, shore.w, depth)) * smoothstep(-2.5, -1.0, depth);
-	a *= 1.0 - smoothstep(1.2, 3.0, length(grad) * shore.z * 0.5 / root); // Steep shores get none.
+	float angle = shore.y + shore.z * (root - inland) + vary * 2.5;
+	vec2 angle_grad = even.x > 0.0 ? even.yz * shore.z * 0.5 / root : even.yz * shore.z * 0.35;
+	float tight = length(even.yz) * shore.z * 0.5 / root; // Radians a metre.
+	float a = shore.x * (1.0 + 0.3 * vary) * (1.0 - smoothstep(shore.w * 0.35, shore.w, even.x)) * (1.0 - smoothstep(shore.w, shore.w + 2.0, depth));
+	a *= smoothstep(-2.5, -1.0, depth);
+	a *= 1.0 - smoothstep(0.7, 2.2, tight); // Steep shores squeeze the waves together, so there they stay low.
+	a *= 1.0 - smoothstep(0.35, 1.2, tight * blur); // Too narrow for the mesh or the screen here.
 	float p = shore_profile(angle);
 	float rise = (shore_profile(angle + SHORE_STEP) - p) / SHORE_STEP;
-	float on_beach = smoothstep(0.6, 0.05, depth);
-	float edge = swash(at, angle, length(grad)) * smoothstep(-2.5, -1.0, depth);
+	float on_beach = 1.0 - smoothstep(0.05, 0.6, depth);
+	float edge = swash(at, angle, length(even.yz)) * smoothstep(-2.5, -1.0, depth);
 	return vec4(mix(a * (p - 0.3), edge, on_beach), a * rise * angle_grad * (1.0 - on_beach), angle);
 }
 #endif

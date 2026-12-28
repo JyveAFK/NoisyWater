@@ -15,7 +15,7 @@ What the nodes do and their settings: [README.md](README.md).
 **`shaders/`**
 
 - `water`: the surface, from above and below. `underwater`: haze over the view while the camera is under.
-- `waves.gdshaderinc`: swells, shore waves and ground depth. `caustics.gdshaderinc`: light on the ground under water.
+- `waves.gdshaderinc`: swells, shore waves (they follow a smoothed depth, so sharp land does not bunch them up) and ground depth. `caustics.gdshaderinc`: light on the ground under water.
 - `patterns.gdshaderinc`: hides that textures repeat, for the small waves and the caustics.
 - `colour.gdshaderinc`: makes colours come out the same in Compatibility as in Forward+. Every colour read or written goes through it.
 - `ripple_step`: one step of the ripples. `ripple_shape`: turns them into slopes and heights for `water`.

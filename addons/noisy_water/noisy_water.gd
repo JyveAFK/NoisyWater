@@ -204,7 +204,7 @@ const PRESETS: Dictionary[Preset, Dictionary] = {
 		dim_depth = value
 		_look_changed = true
 
-const _SEGMENTS: int = 160 # Mesh points round one ring of the endless surface.
+const _SEGMENTS: int = 224 # Mesh points round one ring of the endless surface.
 const _REACH: float = 40000.0 # Metres to its edge.
 const _BEACH_SLOPE: float = 0.06 # The beach that shore waves are timed for.
 const _DRAWN_LATE: int = 100 # Underwater haze goes over every other see-through thing.

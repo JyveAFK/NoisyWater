@@ -3,8 +3,8 @@ class_name DemoGround
 extends StaticBody3D
 ## The demo's beach. Its get_height() is all the water needs from a terrain.
 
-const SQUARES: int = 150
-const SQUARE: float = 2.0 ## Metres.
+const SQUARES: int = 300
+const SQUARE: float = 1.0 ## Metres.
 
 ## Left out of the ground, for the pool (x, z in metres; whole squares).
 @export var hole: Rect2 = Rect2(-8.0, -46.0, 16.0, 12.0)
