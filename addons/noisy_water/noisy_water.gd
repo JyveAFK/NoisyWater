@@ -56,7 +56,7 @@ const PRESETS: Dictionary[Preset, Dictionary] = {
 @export_group("Ground")
 ## A NoiseTerrain, or any node with a get_height(x, z) method. Gives waves that run up the beach and fade in shallow
 ## water. A NoiseTerrain's own water is turned off, and moves of its origin are followed. Empty is fine: any
-## ground still gets foam at its edge.
+## ground still gets foam at its edge. In the editor, the waves only follow terrains whose script is a @tool.
 @export var terrain: Node3D:
 	set(value):
 		terrain = value
@@ -110,7 +110,7 @@ const PRESETS: Dictionary[Preset, Dictionary] = {
 	set(value):
 		shore_waves = value
 		_look_changed = true
-## Seconds from one wave to the next.
+## Seconds from one wave to the next. The water also runs further up the beach when this is longer.
 @export_range(2.0, 20.0, 0.1) var shore_period: float = 7.0:
 	set(value):
 		shore_period = value
@@ -373,6 +373,7 @@ func _update_changes() -> void:
 		_look_changed = false
 		_waves.set_swell(wave_height, wave_length, wave_direction, wave_spread, choppiness, wave_speed)
 		_waves.set_shore(shore_waves, shore_period, shore_depth, _BEACH_SLOPE)
+		_material.set_shader_parameter("swash_reach", _waves.swash_reach)
 		_material.set_shader_parameter("wave_sharpness", _waves.sharpness)
 		for key: String in ["tint", "clarity", "deep_color", "underwater_color", "detail_strength", "refraction",
 				"caustics", "foam", "edge_foam"]:
@@ -479,8 +480,10 @@ func _connect_ground() -> void:
 	_material.set_shader_parameter("ground_far_area", Vector4.ZERO)
 	_material.set_shader_parameter("dry_holes", false)
 	if Engine.is_editor_hint():
-		return # Terrains may only work while the game runs.
-	if terrain != null:
+		# Most terrains only work while the game runs. One with a @tool script can be read here too.
+		if terrain == null or not terrain.has_method(&"get_height") or not (terrain.get_script() as Script).is_tool():
+			return
+	elif terrain != null:
 		if not terrain.has_method(&"get_height"):
 			push_warning("%s: terrain has no get_height(x, z), so the water cannot read its ground." % get_path())
 			return

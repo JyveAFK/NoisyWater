@@ -7,7 +7,7 @@ Water for Godot 4.8: a sea that reaches the horizon and rolls into the beach, an
 
 | | |
 | --- | --- |
-| ![Pool, web renderer](docs/pool_web_renderer.jpg) Pool with ripples, web renderer | ![Rocks, web renderer](docs/rocks_web_renderer.jpg) Clear shallows, web renderer |
+| ![Pool, web renderer](docs/pool_web_renderer.jpg) Pool with ripples, web renderer | ![Shallows, web renderer](docs/shallows_web_renderer.jpg) Clear shallows, web renderer |
 | ![Underwater](docs/underwater_desktop.jpg) Under the surface | ![NoisyTerrain](docs/noisyterrain_desktop.jpg) On NoisyTerrain |
 
 ## Try it
@@ -41,6 +41,8 @@ If you fill at another height, the terrain still colours its beaches at `sea_lev
 - **A script with `get_height(x, z)`**: set it as `terrain`, as the demo does.
 - **Only collision shapes**: turn on `read_colliders`. The ground is read once as the camera comes near; call `refresh_ground()`
   after changing it.
+- **In the editor**, waves follow the ground only if the terrain's script is a `@tool`, as in the demo. NoiseTerrain's is not, so
+  there the sea washes over the beach until you press play.
 - **Neither**: foam still lies along whatever the water touches, but no waves run up the beach.
 
 ### Objects that disturb the water

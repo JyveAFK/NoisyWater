@@ -46,7 +46,7 @@ void fragment() {
 	vec3 light = source_light(underwater_color) * exp(-haze_depth / dim_depth) * haze;
 	if (caustics > 0.0 && far > distance(seen_at, eye) - 0.01 && far < 60.0) {
 		vec2 uv = seen_at.xz + world_wrap;
-		light += source_light(underwater_color) * caustic_light(lace, uv, surface_time) * caustics * left * 0.6 * smoothstep(0.03, 0.6, seen_depth);
+		light += source_light(underwater_color) * caustic_light(lace, uv, surface_time, seen_depth, far) * caustics * left * 1.1 * smoothstep(0.03, 0.6, seen_depth);
 	}
 	float cover = 1.0 - left;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY

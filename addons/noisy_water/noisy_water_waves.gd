@@ -4,6 +4,7 @@ extends RefCounted
 ## in step. Positions are scene positions.
 
 const COUNT: int = 6
+const SHORE_COUNT: int = 64 ## Waves on the beach before their sizes repeat.
 const GRAVITY: float = 9.81
 const WRAP: float = 4096.0 ## The beach variation repeats after this many metres.
 const _LENGTHS: Array[float] = [1.0, 0.72, 0.53, 0.38, 0.27, 0.19]
@@ -13,6 +14,7 @@ const _STARTS: Array[float] = [0.0, 2.1, 4.4, 1.3, 5.2, 3.6]
 var waves: PackedVector4Array = PackedVector4Array() ## Direction times wave number (x, z), height either way, phase now.
 var sharpness: float = 0.12
 var shore: Vector4 = Vector4.ZERO ## Height, phase now, phase growth with sqrt(depth), depth where they begin.
+var swash_reach: float = 3.0 ## The most metres the water runs up the beach.
 var depth_at: Callable ## (x: float, z: float) -> float: water depth without waves.
 var world_wrap: Vector2 = Vector2.ZERO
 
@@ -42,6 +44,7 @@ func set_swell(tall: float, length: float, direction: float, spread: float, chop
 ## period: seconds from one wave on the beach to the next. slope: how steep a typical beach is (metres down per metre out).
 func set_shore(tall: float, period: float, from_depth: float, slope: float) -> void:
 	_shore_speed = TAU / maxf(period, 0.5)
+	swash_reach = 1.3 * 0.35 * period # 1.3 m/s on average, for the 35% of the time it runs up.
 	shore = Vector4(tall, 0.0, 2.0 * _shore_speed / (sqrt(GRAVITY) * slope), from_depth)
 
 
@@ -52,7 +55,7 @@ func set_time(time: float, origin: Vector2) -> void:
 		var start: float = float(w.x) * float(origin.x) + float(w.y) * float(origin.y) + _STARTS[i]
 		w.w = fposmod(start - _speeds[i] * time, TAU)
 		waves[i] = w
-	shore.y = fposmod(_shore_speed * time, TAU)
+	shore.y = fposmod(_shore_speed * time, TAU * float(SHORE_COUNT))
 	world_wrap = Vector2(fposmod(origin.x, WRAP), fposmod(origin.y, WRAP))
 
 
@@ -90,6 +93,20 @@ static func _shore_profile(angle: float) -> float:
 	return c * c
 
 
+func _swash(x: float, z: float, angle: float, slope: float) -> float:
+	var turn: float = angle / TAU
+	var wave: float = floorf(turn)
+	var since: float = turn - wave
+	var px: float = (x + world_wrap.x) * TAU / WRAP
+	var pz: float = (z + world_wrap.y) * TAU / WRAP
+	var part: float = TAU / float(SHORE_COUNT)
+	var size: float = 0.75 + 0.15 * sin(wave * part * 23.0) + 0.2 * sin(px * 173.0 + wave * part * 11.0) * sin(pz * 151.0 + wave * part * 19.0)
+	var up: float = 1.0 - since / 0.35
+	var down: float = (since - 0.35) / 0.65
+	var run: float = 1.0 - up * up if since < 0.35 else 1.0 - down * down * (3.0 - 2.0 * down)
+	return minf(shore.x * 0.6, slope * swash_reach) * (size * run - 0.15)
+
+
 func _shore_wave(x: float, z: float, depth: float) -> float:
 	if shore.x <= 0.0 or depth > shore.w or depth < -2.5:
 		return 0.0
@@ -101,4 +118,5 @@ func _shore_wave(x: float, z: float, depth: float) -> float:
 	var angle: float = shore.y + shore.z * root + vary * 2.5
 	var a: float = shore.x * (1.0 + 0.3 * vary) * (1.0 - smoothstep(shore.w * 0.35, shore.w, depth)) * smoothstep(-2.5, -1.0, depth)
 	a *= 1.0 - smoothstep(1.2, 3.0, grad.length() * shore.z * 0.5 / root)
-	return a * (_shore_profile(angle) - 0.3)
+	var edge: float = _swash(x, z, angle, grad.length()) * smoothstep(-2.5, -1.0, depth)
+	return lerpf(a * (_shore_profile(angle) - 0.3), edge, smoothstep(0.6, 0.05, depth))

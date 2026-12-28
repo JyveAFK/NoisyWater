@@ -8,6 +8,7 @@ const float SHORE_STEP = 0.05; // How far along the shore wave its slope is meas
 uniform vec4 waves[6]; // Direction times wave number (x, z), height either way (m), phase now.
 uniform float wave_sharpness = 0.12;
 
+uniform float swash_reach = 3.0; // The most metres the water runs up the beach.
 uniform vec4 shore; // Height (m), phase now, how fast the phase grows with sqrt(depth), depth where waves begin (m).
 
 // Water depth without waves, read from the ground. "near" is fine and close, "far" coarse and wide. Both wrap
@@ -63,6 +64,21 @@ float shore_profile(float angle) {
 	return c * c;
 }
 
+// The water's edge on the beach, as a height over the level: each wave runs up quickly at first, slows to a stop, and
+// drains back more slowly. Every wave starts from the same low point, so each can be a different size. Its height
+// comes from how far it may run on this slope, which keeps the speed of the edge lifelike on flat and steep shores.
+float swash(vec2 at, float angle, float slope) {
+	float turn = angle / TAU;
+	float wave = floor(turn);
+	float since = turn - wave;
+	vec2 p = (at + world_wrap) * 0.00153398079;
+	float size = 0.75 + 0.15 * sin(wave * TAU * 23.0 / 64.0) + 0.2 * sin(p.x * 173.0 + wave * TAU * 11.0 / 64.0) * sin(p.y * 151.0 + wave * TAU * 19.0 / 64.0);
+	float up = 1.0 - since / 0.35;
+	float down = (since - 0.35) / 0.65;
+	float run = since < 0.35 ? 1.0 - up * up : 1.0 - down * down * (3.0 - 2.0 * down);
+	return min(shore.x * 0.6, slope * swash_reach) * (size * run - 0.15);
+}
+
 // Waves that roll towards shallower water and run up the beach. Their speed follows from the depth, as in real
 // shallow water, so the crests bend to follow the shore.
 // Returns height, slope in x and z, and the angle (0 at the crest, growing after it has passed).
@@ -81,6 +97,8 @@ vec4 shore_wave(vec2 at, float depth) {
 	a *= 1.0 - smoothstep(1.2, 3.0, length(grad) * shore.z * 0.5 / root); // Steep shores get none.
 	float p = shore_profile(angle);
 	float rise = (shore_profile(angle + SHORE_STEP) - p) / SHORE_STEP;
-	return vec4(a * (p - 0.3), a * rise * angle_grad, angle);
+	float on_beach = smoothstep(0.6, 0.05, depth);
+	float edge = swash(at, angle, length(grad)) * smoothstep(-2.5, -1.0, depth);
+	return vec4(mix(a * (p - 0.3), edge, on_beach), a * rise * angle_grad * (1.0 - on_beach), angle);
 }
 #endif

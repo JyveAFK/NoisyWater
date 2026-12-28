@@ -122,9 +122,19 @@ void fragment() {
 	vec3 ripple = ripple_at(at.xz);
 	vec2 slope = big.yz + beach.yz + ripple.xy;
 	vec2 uv = world / detail_size;
-	vec2 small = texture(detail_normal, uv + surface_time.xy).xy - 0.5;
-	small += texture(detail_normal, vec2(uv.y, -uv.x) * 0.5 - surface_time.yx).xy - 0.5;
-	small += (texture(detail_normal, uv * 0.125 + surface_time.yx).xy - 0.5) * 0.7;
+	// Three layers, each turned another way and none a multiple of another, so their repeats never line up.
+	vec2 uv_a = mat2(vec2(0.875, -0.5), vec2(0.5, 0.875)) * uv + surface_time.xy;
+	vec2 uv_b = mat2(vec2(0.25, 0.5), vec2(-0.5, 0.25)) * uv - surface_time.yx;
+	vec2 uv_c = mat2(vec2(0.125, 0.125), vec2(-0.125, 0.125)) * uv + surface_time.yx;
+	vec4 patches;
+	float patch_blend;
+	find_patch(world, patches, patch_blend);
+	vec2 dx = dFdx(uv_a);
+	vec2 dy = dFdy(uv_a);
+	vec2 small = mix(textureGrad(detail_normal, uv_a + patches.xy, dx, dy).xy, textureGrad(detail_normal, uv_a + patches.zw, dx, dy).xy, patch_blend) - 0.5;
+	small += texture(detail_normal, uv_b).xy - 0.5;
+	small += (texture(detail_normal, uv_c).xy - 0.5) * 0.7;
+	small *= mix(0.55, 1.3, smoothstep(0.15, 0.85, patch_noise(world, 64.0))); // Smoother and rougher stretches, as wind leaves them.
 	float calm = smoothstep(-0.05, 0.5, depth);
 	slope += small * detail_strength * mix(0.4, 1.0, calm) * mix(1.0, 0.35, smoothstep(30.0, 600.0, away));
 	vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -149,8 +159,8 @@ void fragment() {
 
 		vec3 light = scene_light(textureLod(screen_texture, seen_uv, 0.0).rgb);
 		if (caustics > 0.0 && under < clarity * 2.0 && away < 80.0) {
-			float c = caustic_light(lace, seen_at.xz + world_wrap, surface_time);
-			light *= 1.0 + (c * 3.0 - 0.3) * caustics * smoothstep(0.03, 0.6, under) * smoothstep(80.0, 30.0, away);
+			float c = caustic_light(lace, seen_at.xz + world_wrap, surface_time, under, away);
+			light *= 1.0 + (c * 3.0 - 0.25) * caustics * smoothstep(0.03, 0.6, under) * smoothstep(80.0, 30.0, away);
 		}
 
 		// Foam: along the edge, on waves near the beach and what they leave behind, and where ripples are steep.
@@ -159,6 +169,7 @@ void fragment() {
 		if (beach.w != 0.0) {
 			float shallow = shore.x * 2.0 * smoothstep(shore.w * 0.55, 0.25, depth);
 			float since = fract(beach.w / TAU);
+			froth *= mix(1.0, mix(1.0, 0.25, smoothstep(0.3, 0.9, since)), smoothstep(0.6, 0.1, depth)); // The edge leaves its foam behind as it drains.
 			float crest = smoothstep(0.9, 1.0, since) + exp(-since * 16.0) * step(since, 0.9);
 			froth = max(froth, min(shallow, 1.0) * (crest * 0.9 + exp(-since * 3.0) * 0.5) * mix(0.55, 1.15, texture(lace, world * 0.03125 - surface_time.zw).r));
 		}
