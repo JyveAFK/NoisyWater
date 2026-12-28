@@ -1,0 +1,104 @@
+class_name NoisyWaterWaves
+extends RefCounted
+## The shape of the water, worked out on the processor. shaders/waves.gdshaderinc does the same sums: keep the two
+## in step. Positions are scene positions.
+
+const COUNT: int = 6
+const GRAVITY: float = 9.81
+const WRAP: float = 4096.0 ## The beach variation repeats after this many metres.
+const _LENGTHS: Array[float] = [1.0, 0.72, 0.53, 0.38, 0.27, 0.19]
+const _TURNS: Array[float] = [0.0, 0.55, -0.7, 1.0, -0.35, -1.0]
+const _STARTS: Array[float] = [0.0, 2.1, 4.4, 1.3, 5.2, 3.6]
+
+var waves: PackedVector4Array = PackedVector4Array() ## Direction times wave number (x, z), height either way, phase now.
+var sharpness: float = 0.12
+var shore: Vector4 = Vector4.ZERO ## Height, phase now, phase growth with sqrt(depth), depth where they begin.
+var depth_at: Callable ## (x: float, z: float) -> float: water depth without waves.
+var world_wrap: Vector2 = Vector2.ZERO
+
+var _speeds: PackedFloat64Array = PackedFloat64Array()
+var _shore_speed: float = 0.0
+
+
+func _init() -> void:
+	waves.resize(COUNT)
+	_speeds.resize(COUNT)
+
+
+## tall: metres from trough to crest of the larger waves. direction: degrees, where they go (0 = +x, 90 = +z).
+func set_swell(tall: float, length: float, direction: float, spread: float, choppiness: float, speed: float) -> void:
+	var total: float = 0.0
+	for i: int in COUNT:
+		total += _LENGTHS[i] * _LENGTHS[i] * 0.5
+	var scale: float = tall * 0.25 / sqrt(total) # Wave height as sailors give it is 4 times the spread of heights.
+	for i: int in COUNT:
+		var k: float = TAU / maxf(length * _LENGTHS[i], 0.1)
+		var angle: float = deg_to_rad(direction + spread * _TURNS[i])
+		waves[i] = Vector4(cos(angle) * k, sin(angle) * k, _LENGTHS[i] * scale, 0.0)
+		_speeds[i] = sqrt(GRAVITY * k) * speed
+	sharpness = choppiness * 0.25
+
+
+## period: seconds from one wave on the beach to the next. slope: how steep a typical beach is (metres down per metre out).
+func set_shore(tall: float, period: float, from_depth: float, slope: float) -> void:
+	_shore_speed = TAU / maxf(period, 0.5)
+	shore = Vector4(tall, 0.0, 2.0 * _shore_speed / (sqrt(GRAVITY) * slope), from_depth)
+
+
+## time in seconds. origin: how far the scene has been moved from its true position (floating origin).
+func set_time(time: float, origin: Vector2) -> void:
+	for i: int in COUNT:
+		var w: Vector4 = waves[i]
+		var start: float = float(w.x) * float(origin.x) + float(w.y) * float(origin.y) + _STARTS[i]
+		w.w = fposmod(start - _speeds[i] * time, TAU)
+		waves[i] = w
+	shore.y = fposmod(_shore_speed * time, TAU)
+	world_wrap = Vector2(fposmod(origin.x, WRAP), fposmod(origin.y, WRAP))
+
+
+## Height of the water above its level.
+func height(x: float, z: float) -> float:
+	var depth: float = depth_at.call(x, z)
+	return _swell(x, z, depth) + _shore_wave(x, z, depth)
+
+
+## The highest the waves get above the level, for deciding what is near the water.
+func highest() -> float:
+	var most: float = shore.x
+	for w: Vector4 in waves:
+		most += w.z * (1.0 + sharpness)
+	return most
+
+
+func _swell(x: float, z: float, depth: float) -> float:
+	var sum: float = 0.0
+	for w: Vector4 in waves:
+		var k: float = sqrt(w.x * w.x + w.y * w.y)
+		var angle: float = w.x * x + w.y * z + w.w
+		sum += w.z * smoothstep(0.0, 1.0, depth * k * 1.5) * (cos(angle) + sharpness * cos(2.0 * angle))
+	return sum
+
+
+func _shore_variation(x: float, z: float) -> float:
+	var px: float = (x + world_wrap.x) * TAU / WRAP
+	var pz: float = (z + world_wrap.y) * TAU / WRAP
+	return sin(px * 28.0 + 1.3 * sin(pz * 17.0)) * sin(pz * 24.0 + 1.7 * sin(px * 13.0))
+
+
+static func _shore_profile(angle: float) -> float:
+	var c: float = 0.5 + 0.5 * cos(angle + 0.6 * cos(angle))
+	return c * c
+
+
+func _shore_wave(x: float, z: float, depth: float) -> float:
+	if shore.x <= 0.0 or depth > shore.w or depth < -2.5:
+		return 0.0
+	const STEP: float = 3.0
+	var grad: Vector2 = Vector2(float(depth_at.call(x + STEP, z)) - float(depth_at.call(x - STEP, z)),
+			float(depth_at.call(x, z + STEP)) - float(depth_at.call(x, z - STEP))) / (2.0 * STEP)
+	var root: float = sqrt(maxf(depth, 0.0) + 0.25)
+	var vary: float = _shore_variation(x, z)
+	var angle: float = shore.y + shore.z * root + vary * 2.5
+	var a: float = shore.x * (1.0 + 0.3 * vary) * (1.0 - smoothstep(shore.w * 0.35, shore.w, depth)) * smoothstep(-2.5, -1.0, depth)
+	a *= 1.0 - smoothstep(1.2, 3.0, grad.length() * shore.z * 0.5 / root)
+	return a * (_shore_profile(angle) - 0.3)

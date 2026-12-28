@@ -1,0 +1,86 @@
+#ifndef NOISY_WATER_WAVES
+#define NOISY_WATER_WAVES
+// The shape of the water. noisy_water_waves.gd does the same sums on the processor, for floating objects and
+// the underwater view: keep the two in step.
+
+const float SHORE_STEP = 0.05; // How far along the shore wave its slope is measured (radians).
+
+uniform vec4 waves[6]; // Direction times wave number (x, z), height either way (m), phase now.
+uniform float wave_sharpness = 0.12;
+
+uniform vec4 shore; // Height (m), phase now, how fast the phase grows with sqrt(depth), depth where waves begin (m).
+
+// Water depth without waves, read from the ground. "near" is fine and close, "far" coarse and wide. Both wrap
+// round, so they can follow the camera by replacing only their edges.
+uniform sampler2D ground_near : repeat_enable, filter_linear, hint_default_black;
+uniform sampler2D ground_far : repeat_enable, filter_linear, hint_default_black;
+uniform vec4 ground_near_area; // Centre (scene x, z), size (m), 1 once it can be used.
+uniform vec4 ground_far_area;
+uniform float open_depth = 60.0;
+uniform vec2 world_wrap = vec2(0.0); // Scene position to world position, wrapped at 4096 m.
+
+float ground_weight(vec2 at, vec4 area) {
+	vec2 away = abs(at - area.xy) / max(area.z, 1.0);
+	return area.w * (1.0 - smoothstep(0.38, 0.46, max(away.x, away.y)));
+}
+
+float water_depth(vec2 at) {
+	vec2 world = at + world_wrap;
+	float w = ground_weight(at, ground_far_area);
+	float depth = open_depth;
+	if (w > 0.0) {
+		depth = mix(depth, textureLod(ground_far, world / ground_far_area.z, 0.0).r, w);
+	}
+	w = ground_weight(at, ground_near_area);
+	if (w > 0.0) {
+		depth = mix(depth, textureLod(ground_near, world / ground_near_area.z, 0.0).r, w);
+	}
+	return depth;
+}
+
+// Swells: height, and slope in x and z. blur is the size (m) of detail that is too fine to draw here.
+vec3 swell(vec2 at, float depth, float blur) {
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < 6; i++) {
+		vec4 w = waves[i];
+		float k = length(w.xy);
+		float a = w.z * smoothstep(0.0, 1.0, depth * k * 1.5) * (1.0 - smoothstep(0.8, 2.5, blur * k));
+		float angle = dot(w.xy, at) + w.w;
+		sum.x += a * (cos(angle) + wave_sharpness * cos(2.0 * angle));
+		sum.yz -= a * (sin(angle) + 2.0 * wave_sharpness * sin(2.0 * angle)) * w.xy;
+	}
+	return sum;
+}
+
+// So a long beach does not move as one. Repeats every 4096 m.
+float shore_variation(vec2 at) {
+	vec2 p = (at + world_wrap) * 0.00153398079;
+	return sin(p.x * 28.0 + 1.3 * sin(p.y * 17.0)) * sin(p.y * 24.0 + 1.7 * sin(p.x * 13.0));
+}
+
+float shore_profile(float angle) {
+	float c = 0.5 + 0.5 * cos(angle + 0.6 * cos(angle)); // Steeper in front than behind.
+	return c * c;
+}
+
+// Waves that roll towards shallower water and run up the beach. Their speed follows from the depth, as in real
+// shallow water, so the crests bend to follow the shore.
+// Returns height, slope in x and z, and the angle (0 at the crest, growing after it has passed).
+vec4 shore_wave(vec2 at, float depth) {
+	if (shore.x <= 0.0 || depth > shore.w || depth < -2.5) {
+		return vec4(0.0);
+	}
+	const float STEP = 3.0;
+	vec2 grad = vec2(water_depth(at + vec2(STEP, 0.0)) - water_depth(at - vec2(STEP, 0.0)),
+			water_depth(at + vec2(0.0, STEP)) - water_depth(at - vec2(0.0, STEP))) / (2.0 * STEP);
+	float root = sqrt(max(depth, 0.0) + 0.25);
+	float vary = shore_variation(at);
+	float angle = shore.y + shore.z * root + vary * 2.5;
+	vec2 angle_grad = depth > 0.0 ? grad * shore.z * 0.5 / root : vec2(0.0);
+	float a = shore.x * (1.0 + 0.3 * vary) * (1.0 - smoothstep(shore.w * 0.35, shore.w, depth)) * smoothstep(-2.5, -1.0, depth);
+	a *= 1.0 - smoothstep(1.2, 3.0, length(grad) * shore.z * 0.5 / root); // Steep shores get none.
+	float p = shore_profile(angle);
+	float rise = (shore_profile(angle + SHORE_STEP) - p) / SHORE_STEP;
+	return vec4(a * (p - 0.3), a * rise * angle_grad, angle);
+}
+#endif
