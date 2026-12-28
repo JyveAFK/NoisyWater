@@ -55,6 +55,7 @@ func _init() -> void:
 
 func _run() -> void:
 	await _test_terrain()
+	await _test_beach()
 	await _test_floating()
 	await _test_colliders()
 	_test_finding()
@@ -139,6 +140,41 @@ func _worst_depth(sea: NoisyWater, terrain: FakeTerrain, camera: Camera3D) -> fl
 		var z: float = camera.global_position.z + cos(float(i)) * float(i) * 0.2
 		worst = maxf(worst, absf(sea.get_water_depth(x, z) - (sea.get_level() - terrain.get_height(x, z))))
 	return worst
+
+
+## The edge of the water on a beach must move at a speed that looks real, whatever the settings.
+func _test_beach() -> void:
+	print("Beach")
+	var camera: Camera3D = Camera3D.new()
+	root.add_child(camera)
+	camera.global_position = Vector3(0.0, 3.0, 0.0)
+	camera.make_current()
+	var ground: DemoGround = DemoGround.new()
+	root.add_child(ground)
+	var sea: NoisyWater = NoisyWater.new()
+	sea.terrain = ground
+	root.add_child(sea)
+	await _wait_for_ground(sea)
+	for period: float in [2.5, 7.0, 12.0]:
+		sea.shore_period = period
+		await process_frame
+		var fastest: float = 0.0
+		var high: float = -INF
+		var low: float = INF
+		var last: float = NAN
+		for i: int in ceili(period * 20.0): # Two waves.
+			await _frames(6)
+			var z: float = 30.0
+			while z > -20.0 and sea.get_water_height(Vector3(4.0, 0.0, z)) > ground.get_height(4.0, z):
+				z -= 0.05
+			if not is_nan(last):
+				fastest = maxf(fastest, absf(z - last) / 0.1)
+			last = z
+			high = maxf(high, z)
+			low = minf(low, z)
+		_check(fastest < 4.0 and high - low > 0.4, "every %.1f s: moves %.1f m, at most %.1f m/s" % [period, high - low, fastest])
+	for node: Node in [sea, ground, camera]:
+		node.free()
 
 
 func _test_floating() -> void:

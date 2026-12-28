@@ -9,6 +9,9 @@ uniform float square = 0.125;
 
 float height(ivec2 p) {
 	vec2 v = texelFetch(ripples, clamp(p, ivec2(0), grid - 1), 0).rg;
+	if (v.x + v.y == 0.0) {
+		return 0.0; // Never drawn.
+	}
 	return (floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5) - 32768.0) / 32767.0 * 0.5;
 }
 

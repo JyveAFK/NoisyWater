@@ -17,6 +17,9 @@ uniform int push_count = 0;
 const float RANGE = 0.5; // Highest ripple (m).
 
 float unpack(vec2 v) {
+	if (v.x + v.y == 0.0) {
+		return 0.0; // Never drawn, as when the first step fell in a frame that was skipped.
+	}
 	return (floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5) - 32768.0) / 32767.0 * RANGE;
 }
 
