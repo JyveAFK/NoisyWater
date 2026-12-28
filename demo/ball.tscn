@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/noisy_water/noisy_water_object.gd" id="1_2bd7h"]
+
+[sub_resource type="Gradient" id="Gradient_yff8i"]
+interpolation_mode = 1
+offsets = PackedFloat32Array(0, 0.167, 0.333, 0.5, 0.667, 0.833)
+colors = PackedColorArray(0.9, 0.2, 0.15, 1, 1, 1, 1, 1, 0.15, 0.4, 0.85, 1, 1, 1, 1, 1, 0.95, 0.75, 0.1, 1, 1, 1, 1, 1)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_ab84o"]
+gradient = SubResource("Gradient_yff8i")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_r7sso"]
+albedo_texture = SubResource("GradientTexture1D_ab84o")
+roughness = 0.5
+
+[sub_resource type="SphereMesh" id="SphereMesh_gscmh"]
+material = SubResource("StandardMaterial3D_r7sso")
+radius = 0.25
+height = 0.5
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_ny2s6"]
+radius = 0.25
+
+[node name="Ball" type="RigidBody3D" unique_id=1305596236]
+mass = 0.5
+continuous_cd = true
+script = ExtResource("1_2bd7h")
+floats = true
+buoyancy = 4.0
+
+[node name="Look" type="MeshInstance3D" parent="." unique_id=1958463525]
+mesh = SubResource("SphereMesh_gscmh")
+
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=1609890473]
+shape = SubResource("SphereShape3D_ny2s6")
