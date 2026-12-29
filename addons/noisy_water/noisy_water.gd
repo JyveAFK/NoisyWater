@@ -207,6 +207,7 @@ const PRESETS: Dictionary[Preset, Dictionary] = {
 const _SEGMENTS: int = 224 # Mesh points round one ring of the endless surface.
 const _REACH: float = 40000.0 # Metres to its edge.
 const _BEACH_SLOPE: float = 0.06 # The beach that shore waves are timed for.
+const _DRAWN_EARLY: int = -100 # Before other see-through things (spray, smoke), which it would otherwise paint over.
 const _DRAWN_LATE: int = 100 # Underwater haze goes over every other see-through thing.
 const _FAR_BUDGET: int = 500 # Microseconds a frame for reading the ground.
 const _NEAR_BUDGET: int = 1000
@@ -242,6 +243,7 @@ func _ready() -> void:
 	_waves.depth_at = get_water_depth
 	_material = ShaderMaterial.new()
 	_material.shader = preload("shaders/water.gdshader")
+	_material.render_priority = _DRAWN_EARLY
 	_material.set_shader_parameter("detail_normal", _get_detail_texture())
 	_material.set_shader_parameter("lace", _get_lace_texture())
 	_surface = MeshInstance3D.new()
