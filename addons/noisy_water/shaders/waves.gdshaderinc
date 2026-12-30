@@ -10,7 +10,7 @@ uniform float wave_sharpness = 0.12;
 
 // Six even waves would cross in a grid that shows from the air. So each one is bent, and made higher and lower from place to
 // place, by its own mix of four broad sines. Those repeat every 4096 m.
-const float SWELL_BEND = 4.0; // Metres a sine moves the waves.
+const float SWELL_BEND = 1.5; // Metres a sine moves the waves. Much more, and the crests curl into rings.
 const float SWELL_VARY = 0.33; // How much of their height it changes.
 const vec4 SWELL_X = vec4(29.0, -17.0, 37.0, -11.0) * 0.00153398079;
 const vec4 SWELL_Z = vec4(13.0, 31.0, -25.0, -43.0) * 0.00153398079;

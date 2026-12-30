@@ -11,7 +11,7 @@ const _LENGTHS: Array[float] = [1.0, 0.72, 0.53, 0.38, 0.27, 0.19]
 const _TURNS: Array[float] = [0.0, 0.55, -0.7, 1.0, -0.35, -1.0]
 const _STARTS: Array[float] = [0.0, 2.1, 4.4, 1.3, 5.2, 3.6]
 ## Bends the swells and varies their height, so they never form a grid. As in waves.gdshaderinc.
-const SWELL_BEND: float = 4.0
+const SWELL_BEND: float = 1.5
 const SWELL_VARY: float = 0.33
 const _SWELL_X: Vector4 = Vector4(29.0, -17.0, 37.0, -11.0)
 const _SWELL_Z: Vector4 = Vector4(13.0, 31.0, -25.0, -43.0)
