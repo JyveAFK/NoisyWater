@@ -3,14 +3,14 @@ class_name NoisyWater
 extends Node3D
 ## Water: a sea to the horizon, or a rectangle such as a pool. Works in every renderer, a web browser included.
 ##
-## Add the node, choose a preset, and set the height with the node's own Y position. Point terrain at a node with
-## get_height(x, z), such as a NoiseTerrain, and the waves run up its beaches. For ripples round an object, give it
-## noisy_water_object.gd.
+## Add the node, choose a preset, and set the height with the node's own Y position. With a NoiseTerrain in the scene, it
+## fills at that terrain's sea level and the waves run up its beaches; other ground can be set as terrain. For ripples
+## round an object, give it noisy_water_object.gd.
 
 ## The camera went under the surface, or came back up. For muffling sound, for example.
 signal camera_submerged(under: bool)
 
-enum Preset { SEA, POOL } ## Lake and stream are to follow; keep the numbers of these two.
+enum Preset { SEA, POOL, LAKE } ## Scenes store the numbers, so add new ones at the end.
 enum Reflections { AUTO, ON, OFF }
 
 const GROUP: StringName = &"noisy_water"
@@ -20,17 +20,24 @@ const OBJECT_GROUP: StringName = &"noisy_water_objects"
 const PRESETS: Dictionary[Preset, Dictionary] = {
 	Preset.SEA: {
 		"endless": true, "wave_height": 0.5, "wave_length": 36.0, "wave_spread": 40.0, "choppiness": 0.5,
-		"shore_waves": 0.45, "foam": 1.0, "edge_foam": 0.22,
+		"shore_waves": 0.45, "shore_period": 7.0, "shore_depth": 3.2, "foam": 1.0, "edge_foam": 0.22,
 		"tint": Color(0.42, 0.8, 0.78), "clarity": 5.0, "deep_color": Color(0.03, 0.2, 0.27),
 		"detail_strength": 0.4, "detail_size": 6.0, "refraction": 0.35, "caustics": 0.5,
 		"underwater_color": Color(0.1, 0.42, 0.48), "visibility": 18.0, "dim_depth": 12.0,
 	},
 	Preset.POOL: {
 		"endless": false, "wave_height": 0.0, "wave_length": 4.0, "wave_spread": 90.0, "choppiness": 0.2,
-		"shore_waves": 0.0, "foam": 0.6, "edge_foam": 0.0,
+		"shore_waves": 0.0, "shore_period": 7.0, "shore_depth": 3.2, "foam": 0.6, "edge_foam": 0.0,
 		"tint": Color(0.6, 0.9, 0.95), "clarity": 6.0, "deep_color": Color(0.05, 0.38, 0.48),
 		"detail_strength": 0.13, "detail_size": 2.5, "refraction": 0.25, "caustics": 0.6,
 		"underwater_color": Color(0.3, 0.7, 0.8), "visibility": 35.0, "dim_depth": 14.0,
+	},
+	Preset.LAKE: {
+		"endless": true, "wave_height": 0.16, "wave_length": 11.0, "wave_spread": 65.0, "choppiness": 0.3,
+		"shore_waves": 0.1, "shore_period": 5.0, "shore_depth": 1.6, "foam": 0.7, "edge_foam": 0.12,
+		"tint": Color(0.4, 0.74, 0.68), "clarity": 8.0, "deep_color": Color(0.02, 0.14, 0.26),
+		"detail_strength": 0.55, "detail_size": 15.0, "refraction": 0.3, "caustics": 0.25,
+		"underwater_color": Color(0.1, 0.42, 0.48), "visibility": 18.0, "dim_depth": 12.0,
 	},
 }
 
@@ -47,6 +54,7 @@ const PRESETS: Dictionary[Preset, Dictionary] = {
 	set(value):
 		endless = value
 		_shape_changed = true
+		_ground_changed = true # Only endless water looks for a terrain by itself.
 ## Metres along x and z, when not endless.
 @export var size: Vector2 = Vector2(10.0, 5.0):
 	set(value):
@@ -55,13 +63,19 @@ const PRESETS: Dictionary[Preset, Dictionary] = {
 
 @export_group("Ground")
 ## A NoiseTerrain, or any node with a get_height(x, z) method. Gives waves that run up the beach and fade in shallow
-## water. A NoiseTerrain's own water is turned off, and moves of its origin are followed. Empty is fine: any
-## ground still gets foam at its edge. In the editor, the waves only follow terrains whose script is a @tool.
+## water. A NoiseTerrain's own water is hidden while this node is visible, and moves of its origin are followed. Empty:
+## see find_terrain. In the editor, the waves only follow terrains whose script is a @tool.
 @export var terrain: Node3D:
 	set(value):
 		terrain = value
 		_ground_changed = true
-## Fill at the terrain's own sea_level. Off: at the height of this node.
+## While terrain is empty, endless water uses the NoiseTerrain in the scene, if there is one. Without any, all ground
+## still gets foam at its edge.
+@export var find_terrain: bool = true:
+	set(value):
+		find_terrain = value
+		_ground_changed = true
+## Fill at the terrain's own sea_level, plus its tide. Off: at the height of this node.
 @export var use_terrain_sea_level: bool = true:
 	set(value):
 		use_terrain_sea_level = value
@@ -212,6 +226,9 @@ const _DRAWN_LATE: int = 100 # Underwater haze goes over every other see-through
 const _FAR_BUDGET: int = 500 # Microseconds a frame for reading the ground.
 const _NEAR_BUDGET: int = 1000
 const _START_BUDGET: int = 3000
+const _MOST_RISE: float = 10.0 # Metres the level may move before the ground is read again.
+const _CANYON_ROOM: float = 5.0 # A NoiseTerrain's canyon floors are at least 7 m above its sea level.
+const _LOOK_AGAIN: float = 1.0 # Seconds between looks for a terrain in the editor.
 
 static var _detail_texture: NoiseTexture2D
 static var _lace_texture: NoiseTexture2D
@@ -228,11 +245,15 @@ var _clock: float = 0.0
 var _origin_x: float = 0.0 # Scene to world position, as moved by the terrain's floating origin.
 var _origin_z: float = 0.0
 var _read_level: float = 0.0 # The level the ground maps were read for.
+var _rise: float = 0.0 # How far the level has moved since, such as with a tide.
 var _shape_changed: bool = true
 var _ground_changed: bool = true
 var _look_changed: bool = true
 var _under: bool = false
-var _hooked: Node3D
+var _land: Node3D # The terrain in use: the one that was set, or found.
+var _on_land: bool = false
+var _muted: bool = false # This node turned off the water of a terrain that has only a setting for it.
+var _look_again: float = _LOOK_AGAIN
 var _uncut: Object # A copy of the terrain's settings without canyons (see _read_terrain()).
 var _tone: Vector3 = Vector3(-1.0, 0.0, 0.0)
 
@@ -257,7 +278,37 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	if Engine.is_editor_hint():
+		_look_again -= delta
+		if _look_again <= 0.0:
+			_look_again = _LOOK_AGAIN
+			if _pick_land() != _land:
+				_ground_changed = true
 	_update(delta)
+
+
+func _notification(what: int) -> void:
+	# Also here, for when it is shown or hidden while the game is paused.
+	if what == NOTIFICATION_VISIBILITY_CHANGED and is_node_ready():
+		_cover_terrain_water(_land)
+
+
+func _exit_tree() -> void:
+	_cover_terrain_water(_land, true)
+
+
+func _get_configuration_warnings() -> PackedStringArray:
+	var warnings: PackedStringArray = PackedStringArray()
+	if is_instance_valid(terrain):
+		if not _has_heights(terrain):
+			warnings.append("terrain has no get_height(x, z), so the water cannot read its ground. Choose a NoiseTerrain, or a node whose script has that method.")
+	elif endless and find_terrain and not read_colliders and is_inside_tree():
+		var found: int = _find_terrains().size()
+		if found == 0 and shore_waves > 0.0:
+			warnings.append("There is no NoiseTerrain in this scene and terrain is empty, so no waves will run up the beach. Set terrain, or turn on read_colliders. If you want none, set shore_waves to 0.")
+		elif found > 1:
+			warnings.append("There are %d NoiseTerrains in this scene, and the first is used. Set terrain to choose one." % found)
+	return warnings
 
 
 ## Sets the look of a preset. Every setting it touches can be changed afterwards.
@@ -274,12 +325,14 @@ func apply_preset(which: Preset) -> void:
 
 ## Scene height of the water without waves.
 func get_level() -> float:
-	if use_terrain_sea_level and terrain != null:
-		var settings: Variant = terrain.get("settings")
+	var land: Node3D = terrain if is_instance_valid(terrain) else _land
+	if use_terrain_sea_level and is_instance_valid(land):
+		var settings: Variant = land.get("settings")
 		if settings is Object:
 			var level: Variant = settings.get("sea_level")
 			if level is float:
-				return level
+				var tide: Variant = settings.get("tide")
+				return level + tide if tide is float else level
 	return global_position.y
 
 
@@ -304,13 +357,13 @@ func covers(at: Vector3) -> bool:
 func get_water_depth(x: float, z: float) -> float:
 	var depth: float = 60.0
 	if _far != null and _far.ready:
-		depth = lerpf(depth, _far.depth(x + _origin_x, z + _origin_z), _map_weight(_far, x, z))
+		depth = lerpf(depth, _far.depth(x + _origin_x, z + _origin_z) + _rise, _map_weight(_far, x, z))
 	if _near != null and _near.ready:
-		depth = lerpf(depth, _near.depth(x + _origin_x, z + _origin_z), _map_weight(_near, x, z))
+		depth = lerpf(depth, _near.depth(x + _origin_x, z + _origin_z) + _rise, _map_weight(_near, x, z))
 	return depth
 
 
-## Reads the ground again. Call it after changing the terrain's shape.
+## Reads the ground again. Call it after changing the terrain's shape, or adding a terrain while the game runs.
 func refresh_ground() -> void:
 	_ground_changed = true
 
@@ -337,7 +390,11 @@ static func find_at(tree: SceneTree, at: Vector3) -> NoisyWater:
 # ---------------------------------------------------------------- per frame
 
 func _update(delta: float) -> void:
+	if _on_land and not is_instance_valid(_land):
+		_land = null # The terrain was deleted.
+		_ground_changed = true
 	_update_changes()
+	_cover_terrain_water(_land)
 	var camera: Camera3D = _get_camera()
 	var eye: Vector3 = camera.global_position if camera != null else global_position
 	var level: float = get_level()
@@ -371,8 +428,10 @@ func _update_changes() -> void:
 	if _ground_changed:
 		_ground_changed = false
 		_connect_ground()
+		update_configuration_warnings()
 	if _look_changed:
 		_look_changed = false
+		update_configuration_warnings()
 		_waves.set_swell(wave_height, wave_length, wave_direction, wave_spread, choppiness, wave_speed)
 		_waves.set_shore(shore_waves, shore_period, shore_depth, _BEACH_SLOPE)
 		_material.set_shader_parameter("swash_reach", _waves.swash_reach)
@@ -437,7 +496,7 @@ func _update_haze(camera: Camera3D, level: float) -> void:
 		return
 	_update_tone(camera)
 	var eye: Vector3 = camera.global_position
-	var near: bool = underwater and covers(eye) and eye.y < level + _waves.highest() + camera.near * 2.0
+	var near: bool = underwater and is_visible_in_tree() and covers(eye) and eye.y < level + _waves.highest() + camera.near * 2.0
 	_haze.visible = near
 	var under: bool = false
 	if near:
@@ -471,10 +530,80 @@ func _update_tone(camera: Camera3D) -> void:
 
 # ---------------------------------------------------------------- ground
 
+## The terrain to use: the one that was set, or for endless water a NoiseTerrain in the scene.
+func _pick_land() -> Node3D:
+	if is_instance_valid(terrain):
+		return terrain
+	if not endless or not find_terrain or read_colliders or not is_inside_tree():
+		return null
+	var found: Array[Node] = _find_terrains()
+	return found[0] as Node3D if not found.is_empty() else null
+
+
+## By name, so the water also works in projects without NoiseTerrain.
+func _find_terrains() -> Array[Node]:
+	var top: Node = get_tree().edited_scene_root if Engine.is_editor_hint() else get_tree().root
+	if top == null:
+		return []
+	var found: Array[Node] = top.find_children("*", "NoiseTerrain", true, false)
+	if _is_noise_terrain(top):
+		found.push_front(top)
+	return found
+
+
+func _is_noise_terrain(node: Node) -> bool:
+	var script: Script = node.get_script()
+	while script != null:
+		if script.get_global_name() == &"NoiseTerrain":
+			return true
+		script = script.get_base_script()
+	return false
+
+
+## Asks the script, because in the editor a node without @tool does not know its own methods.
+func _has_heights(node: Node) -> bool:
+	var script: Script = node.get_script()
+	while script != null:
+		for method: Dictionary in script.get_script_method_list():
+			if method.name == "get_height":
+				return true
+		script = script.get_base_script()
+	return node.has_method(&"get_height")
+
+
+## Hides a terrain's own water while a NoisyWater on it is visible, and brings it back otherwise. Its water setting is
+## left as it is, so a terrain without water stays without. leaving: this node no longer counts.
+func _cover_terrain_water(land: Variant, leaving: bool = false) -> void:
+	if Engine.is_editor_hint() or not is_instance_valid(land) or not is_inside_tree(): # It may have been deleted.
+		return
+	var covered: bool = false
+	for node: Node in get_tree().get_nodes_in_group(GROUP):
+		var water: NoisyWater = node as NoisyWater
+		if water != null and water._land == land and water.is_visible_in_tree() and not (leaving and water == self):
+			covered = true
+	if &"_water_node" in land:
+		var sheet: Variant = land.get("_water_node") # Made while the terrain starts up, so null at first.
+		if sheet is Node3D and (sheet as Node3D).visible == covered:
+			(sheet as Node3D).visible = not covered
+	elif covered and land.get("water") == true:
+		land.set("water", false)
+		_muted = true
+	elif not covered and _muted:
+		land.set("water", true)
+		_muted = false
+
+
 func _connect_ground() -> void:
-	if is_instance_valid(_hooked) and _hooked.has_signal(&"origin_shifted") and _hooked.is_connected(&"origin_shifted", _on_origin_shifted):
-		_hooked.disconnect(&"origin_shifted", _on_origin_shifted)
-	_hooked = terrain
+	var land: Node3D = _pick_land()
+	if is_instance_valid(_land):
+		if _land.has_signal(&"origin_shifted") and _land.is_connected(&"origin_shifted", _on_origin_shifted):
+			_land.disconnect(&"origin_shifted", _on_origin_shifted)
+		if _land != land:
+			_cover_terrain_water(_land, true)
+	_land = land
+	_on_land = land != null
+	_rise = 0.0
+	_material.set_shader_parameter("level_rise", 0.0)
 	_near = null
 	_far = null
 	_uncut = null
@@ -483,26 +612,21 @@ func _connect_ground() -> void:
 	_material.set_shader_parameter("dry_holes", false)
 	if Engine.is_editor_hint():
 		# Most terrains only work while the game runs. One with a @tool script can be read here too.
-		if terrain == null or not terrain.has_method(&"get_height") or not (terrain.get_script() as Script).is_tool():
+		if _land == null or not _land.has_method(&"get_height") or not (_land.get_script() as Script).is_tool():
 			return
-	elif terrain != null:
-		if not terrain.has_method(&"get_height"):
+	elif _land != null:
+		if not _land.has_method(&"get_height"):
 			push_warning("%s: terrain has no get_height(x, z), so the water cannot read its ground." % get_path())
 			return
-		if terrain.has_signal(&"origin_shifted"):
-			terrain.connect(&"origin_shifted", _on_origin_shifted)
-		if terrain.has_method(&"get_origin"):
-			var origin: Vector2 = terrain.call(&"get_origin")
+		if _land.has_signal(&"origin_shifted"):
+			_land.connect(&"origin_shifted", _on_origin_shifted)
+		if _land.has_method(&"get_origin"):
+			var origin: Vector2 = _land.call(&"get_origin")
 			_origin_x = origin.x
 			_origin_z = origin.y
-		if terrain.get("water") is bool:
-			terrain.set("water", false)
-			var sheet: Variant = terrain.get("_water_node") # Made already, if this node came later than the terrain.
-			if sheet is Node3D:
-				(sheet as Node3D).hide()
 	elif not read_colliders:
 		return
-	var read: Callable = _read_terrain if terrain != null else _read_colliders
+	var read: Callable = _read_terrain if _land != null else _read_colliders
 	_near = NoisyWaterGroundMap.new(2.0, read)
 	_far = NoisyWaterGroundMap.new(64.0, read)
 	_material.set_shader_parameter("ground_near", _near.texture)
@@ -512,10 +636,12 @@ func _connect_ground() -> void:
 func _update_ground(eye: Vector3, level: float) -> void:
 	if _near == null or not _is_ground_ready():
 		return
-	if not is_equal_approx(level, _read_level):
+	if absf(level - _read_level) > _MOST_RISE or (_uncut != null and not is_equal_approx(level, _read_level)):
 		_read_level = level
 		_near.refresh()
 		_far.refresh()
+	_rise = level - _read_level
+	_material.set_shader_parameter("level_rise", _rise)
 	_find_dry_holes(level)
 	_far.follow(eye.x + _origin_x, eye.z + _origin_z, _FAR_BUDGET if _far.ready else _START_BUDGET)
 	_near.follow(eye.x + _origin_x, eye.z + _origin_z, _NEAR_BUDGET if _near.ready else _START_BUDGET)
@@ -537,31 +663,34 @@ func _map_weight(map: NoisyWaterGroundMap, x: float, z: float) -> float:
 
 ## A NoiseTerrain can be asked for heights once its noises are prepared, which is when its second stage starts.
 func _is_ground_ready() -> bool:
-	if terrain == null:
+	if _land == null:
 		return true
-	var stage: Variant = terrain.get("start_stage")
+	var stage: Variant = _land.get("start_stage")
 	return not (stage is int) or stage >= 2
 
 
 ## A NoiseTerrain keeps its canyon floors a few metres above its sea level, and dry. Filled higher than that, they
 ## would flood, so there the map is given the height of the land they are cut into, and the shader leaves the water out.
 func _find_dry_holes(level: float) -> void:
-	if _uncut != null or terrain == null:
+	if _uncut != null or _land == null:
 		return
-	var settings: Variant = terrain.get("settings")
+	var settings: Variant = _land.get("settings")
 	if not (settings is Object) or not settings.has_method(&"thread_copy") or not (settings.get("canyon_strength") is float):
 		return
-	if float(settings.get("canyon_strength")) <= 0.0 or level <= float(settings.get("sea_level")):
+	if float(settings.get("canyon_strength")) <= 0.0 or level <= float(settings.get("sea_level")) + _CANYON_ROOM:
 		return
 	_uncut = settings.call(&"thread_copy")
 	_uncut.set("canyon_strength", 0.0)
+	_read_level = level
+	_rise = 0.0
+	_material.set_shader_parameter("level_rise", 0.0)
 	_near.refresh()
 	_far.refresh()
 	_material.set_shader_parameter("dry_holes", true)
 
 
 func _read_terrain(world_x: float, world_z: float) -> float:
-	var ground: float = terrain.call(&"get_height", world_x - _origin_x, world_z - _origin_z)
+	var ground: float = _land.call(&"get_height", world_x - _origin_x, world_z - _origin_z)
 	if _uncut != null and ground < _read_level:
 		var uncut: float = _uncut.call(&"height", world_x, world_z)
 		if uncut > _read_level:

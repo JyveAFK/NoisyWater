@@ -9,6 +9,7 @@ const LEVEL: float = 5.0
 class FakeSettings:
 	extends Resource
 	var sea_level: float = LEVEL
+	var tide: float = 0.0
 	var canyon_strength: float = 1.0
 
 	func height(x: float, z: float) -> float:
@@ -20,6 +21,7 @@ class FakeSettings:
 	func thread_copy() -> FakeSettings:
 		var copy: FakeSettings = FakeSettings.new()
 		copy.sea_level = sea_level
+		copy.tide = tide
 		copy.canyon_strength = canyon_strength
 		return copy
 
@@ -46,6 +48,17 @@ class FakeTerrain:
 		origin_shifted.emit(offset)
 
 
+## As a NoiseTerrain does it: the sheet of water is made some time after the start, and only if water is on.
+class SheetTerrain:
+	extends FakeTerrain
+	var _water_node: MeshInstance3D
+
+	func make_water() -> void:
+		if water:
+			_water_node = MeshInstance3D.new()
+			add_child(_water_node)
+
+
 var _failed: int = 0
 
 
@@ -55,11 +68,14 @@ func _init() -> void:
 
 func _run() -> void:
 	await _test_terrain()
+	await _test_own_water()
+	await _test_found_terrain()
 	await _test_beach()
 	await _test_floating()
 	await _test_colliders()
 	_test_finding()
 	_test_presets()
+	await _test_warnings()
 	print("water_test: ", "all passed" if _failed == 0 else "%d FAILED" % _failed)
 	quit(mini(_failed, 1))
 
@@ -112,6 +128,15 @@ func _test_terrain() -> void:
 	_check(worst < 0.01, "waves stay in place when the origin moves (%.4f m)" % worst)
 	_check(sea._near.ready, "and the ground is not read again")
 
+	for i: int in 120: # Two seconds of a tide that comes in.
+		terrain.settings.tide = float(i) * 0.01
+		await process_frame
+	await _frames(2)
+	_check(is_equal_approx(sea.get_level(), LEVEL + terrain.settings.tide), "the level follows the tide")
+	_check(sea._near.ready and _worst_depth(sea, terrain, camera) < 0.05, "and the depths too, without reading the ground again (%.3f m)" % _worst_depth(sea, terrain, camera))
+	terrain.settings.tide = 0.0
+	await _frames(2)
+
 	camera.global_position = Vector3(900.0 - terrain.origin.x, 40.0, -terrain.origin.y)
 	sea.use_terrain_sea_level = false
 	sea.global_position.y = LEVEL + 12.0
@@ -121,6 +146,108 @@ func _test_terrain() -> void:
 	_check(sea.get_water_depth(820.0 - terrain.origin.x - 350.0, -terrain.origin.y) > 0.0, "but the sea does not")
 	for node: Node in [sea, terrain, camera]:
 		node.free()
+
+
+func _test_own_water() -> void:
+	print("The terrain's own water")
+	var terrain: SheetTerrain = SheetTerrain.new()
+	root.add_child(terrain)
+	var sea: NoisyWater = NoisyWater.new()
+	sea.terrain = terrain
+	root.add_child(sea)
+	await _frames(3)
+	terrain.make_water()
+	await _frames(2)
+	_check(terrain.water and not terrain._water_node.visible, "is hidden, once it has been made")
+	sea.hide()
+	_check(terrain._water_node.visible, "comes back at once when the node is hidden")
+	sea.show()
+	_check(not terrain._water_node.visible, "and goes when it is shown")
+	var other: NoisyWater = NoisyWater.new()
+	other.terrain = terrain
+	root.add_child(other)
+	await _frames(2)
+	sea.hide()
+	await _frames(2)
+	_check(not terrain._water_node.visible, "stays hidden while another NoisyWater is there")
+	other.free()
+	_check(terrain._water_node.visible, "and comes back when that is removed")
+	sea.show()
+	sea.terrain = null
+	await _frames(2)
+	_check(terrain._water_node.visible, "or when the node is given no terrain")
+	sea.free()
+	terrain.free()
+
+	var simple: FakeTerrain = FakeTerrain.new()
+	root.add_child(simple)
+	sea = NoisyWater.new()
+	sea.terrain = simple
+	root.add_child(sea)
+	await _frames(2)
+	sea.hide()
+	_check(simple.water, "a terrain with only a setting gets it back")
+	sea.free()
+	simple.water = false
+	sea = NoisyWater.new()
+	sea.terrain = simple
+	root.add_child(sea)
+	await _frames(2)
+	sea.hide()
+	await _frames(2)
+	_check(not simple.water, "but not if it was off to begin with")
+	sea.free()
+	simple.free()
+
+	simple = FakeTerrain.new()
+	root.add_child(simple)
+	sea = NoisyWater.new()
+	sea.terrain = simple
+	root.add_child(sea)
+	await _frames(2)
+	simple.free()
+	await _frames(2)
+	_check(sea._land == null and is_zero_approx(sea.get_level()) and sea._near == null, "a terrain can be deleted")
+	sea.free()
+
+
+## This project has no NoiseTerrain, so a script with that name is made here.
+func _test_found_terrain() -> void:
+	print("Finding the terrain")
+	var script: GDScript = GDScript.new()
+	script.source_code = "class_name NoiseTerrain\nextends Node3D\nfunc get_height(_x: float, _z: float) -> float:\n\treturn -7.0\n"
+	script.reload()
+	var terrain: Node3D = Node3D.new()
+	terrain.set_script(script)
+	var sea: NoisyWater = NoisyWater.new()
+	_check(sea._is_noise_terrain(terrain) and not sea._is_noise_terrain(sea), "a NoiseTerrain is known by its name")
+	_check(sea._has_heights(terrain) and not sea._has_heights(sea), "and get_height() is found in its script")
+	root.add_child(sea)
+	await _frames(2)
+	_check(sea._land == null and sea.terrain == null, "none is made up where there is none")
+	sea.free()
+	terrain.free()
+
+
+func _test_warnings() -> void:
+	print("Warnings on the node")
+	var sea: NoisyWater = NoisyWater.new()
+	root.add_child(sea)
+	_check(sea._get_configuration_warnings().size() == 1, "no terrain")
+	sea.shore_waves = 0.0
+	_check(sea._get_configuration_warnings().is_empty(), "none if no waves should run up the beach")
+	sea.terrain = Node3D.new()
+	_check(sea._get_configuration_warnings().size() == 1, "a terrain without get_height()")
+	sea.terrain.free()
+	var terrain: FakeTerrain = FakeTerrain.new()
+	sea.terrain = terrain
+	_check(sea._get_configuration_warnings().is_empty(), "none with a good terrain")
+	sea.terrain = null
+	sea.apply_preset(NoisyWater.Preset.POOL)
+	_check(sea._get_configuration_warnings().is_empty(), "none for a pool")
+	sea.free()
+	terrain.free()
+	await process_frame
 
 
 func _wait_for_ground(sea: NoisyWater) -> void:

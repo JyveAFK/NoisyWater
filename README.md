@@ -1,6 +1,6 @@
 # NoisyWater
 
-Water for Godot 4.8: a sea that reaches the horizon and rolls into the beach, and pools. One system for desktop
+Water for Godot 4.8: a sea that reaches the horizon and rolls into the beach, lakes, and pools. One system for desktop
 (Forward+) and the web (Compatibility), written in GDScript and shaders only.
 
 ![Beach, desktop renderer](docs/beach_desktop.jpg)
@@ -19,17 +19,23 @@ to throw a ball in. To see the web renderer on a desktop, choose Compatibility a
 
 Copy `addons/noisy_water/` to the same path in your project. There is no plugin to turn on.
 
-1. Add a `NoisyWater` node and choose a `preset`: SEA or POOL. The node's height is the water's height.
-2. For a pool, set `size`. Everything else can be changed after choosing the preset.
+1. In your scene, choose Add Child Node, search for `NoisyWater`, and pick a `preset`: SEA, LAKE or POOL. The node's height is
+   the water's height.
+2. With a [NoiseTerrain](https://github.com/JyveAFK/NoisyTerrain) in the scene, that is all: the water finds it. For other
+   ground, see below. For a pool, set `size`.
+3. Change anything else in the inspector, after choosing the preset. The look shows at once in the editor.
+
+A yellow triangle on the node says when something is missing, such as a terrain.
 
 Presets are applied when you choose them in the inspector. From code, call `apply_preset(NoisyWater.Preset.POOL)`.
 
 ### On NoisyTerrain
 
-Point `terrain` at your `NoiseTerrain` node. The water then:
+A sea or lake uses the `NoiseTerrain` in the scene by itself. Set `terrain` to choose one yourself, or turn off `find_terrain`
+to use none. The water then:
 
-- turns off the terrain's own water
-- fills at the terrain's `sea_level`, or at the node's own height if you turn off `use_terrain_sea_level`
+- hides the terrain's own water, and brings it back when you hide or remove the `NoisyWater` node: an easy on/off switch
+- fills at the terrain's `sea_level` plus its `tide`, or at the node's own height if you turn off `use_terrain_sea_level`
 - fades its swells in shallow water, and sends waves up the beaches
 - stays in place when the terrain moves its origin
 - leaves canyon floors dry if you fill higher than they are (checked within about 3 km of the camera)
@@ -77,4 +83,4 @@ these objects make ripples; the player does too, if you give it one. With `float
 
 ## Still to come
 
-A lake preset, and a stream node that finds its own level, with a setting for how full it gets.
+A stream node that finds its own level, with a setting for how full it gets.
