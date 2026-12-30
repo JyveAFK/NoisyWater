@@ -27,6 +27,7 @@ uniform sampler2D ground_near : repeat_enable, filter_linear, hint_default_black
 uniform sampler2D ground_far : repeat_enable, filter_linear, hint_default_black;
 uniform vec4 ground_near_area; // Centre (scene x, z), size (m), 1 once it can be used.
 uniform vec4 ground_far_area;
+uniform float level_rise = 0.0; // How far the level has moved since the ground was read.
 uniform float open_depth = 60.0;
 uniform vec2 world_wrap = vec2(0.0); // Scene position to world position, wrapped at 4096 m.
 
@@ -42,11 +43,11 @@ float water_depth(vec2 at) {
 	if (near < 1.0) {
 		float w = ground_weight(at, ground_far_area);
 		if (w > 0.0) {
-			depth = mix(depth, textureLod(ground_far, world / ground_far_area.z, 0.0).r, w);
+			depth = mix(depth, textureLod(ground_far, world / ground_far_area.z, 0.0).r + level_rise, w);
 		}
 	}
 	if (near > 0.0) {
-		depth = mix(depth, textureLod(ground_near, world / ground_near_area.z, 0.0).r, near);
+		depth = mix(depth, textureLod(ground_near, world / ground_near_area.z, 0.0).r + level_rise, near);
 	}
 	return depth;
 }

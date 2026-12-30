@@ -6,7 +6,7 @@ What the nodes do and their settings: [README.md](README.md).
 
 | File | What it does |
 | --- | --- |
-| `noisy_water.gd` (`NoisyWater`) | The node. Settings and presets, public queries, what is sent to the shaders each frame, the terrain link and origin shifts, meshes and noise textures. |
+| `noisy_water.gd` (`NoisyWater`) | The node. Settings and presets, public queries, what is sent to the shaders each frame, finding the terrain, hiding its own water, tide and origin shifts, warnings in the editor, meshes and noise textures. |
 | `noisy_water_waves.gd` (`NoisyWaterWaves`) | The shape of the waves on the processor. Mirrors `shaders/waves.gdshaderinc`; keep the two in step. |
 | `noisy_water_ground_map.gd` (`NoisyWaterGroundMap`) | Water depth round the camera, as a texture and as numbers. There are two: 2 m and 64 m squares. |
 | `noisy_water_ripples.gd` (`NoisyWaterRipples`) | Steps the ripples in viewports, without compute shaders. |
@@ -30,7 +30,7 @@ What the nodes do and their settings: [README.md](README.md).
 
 | File | What it does |
 | --- | --- |
-| `water_test.gd` | Terrain link, origin shifts, dry canyons, floating, presets. Headless; fails with an exit code. |
+| `water_test.gd` | Terrain link, its own water, tide, origin shifts, dry canyons, floating, presets, warnings. Headless; fails with an exit code. |
 | `screenshot.gd` | Pictures of the demo, in either renderer. Needs a display. |
 | `build_demo.gd` | Rebuilds the demo scenes. |
 
