@@ -10,6 +10,14 @@ const WRAP: float = 4096.0 ## The beach variation repeats after this many metres
 const _LENGTHS: Array[float] = [1.0, 0.72, 0.53, 0.38, 0.27, 0.19]
 const _TURNS: Array[float] = [0.0, 0.55, -0.7, 1.0, -0.35, -1.0]
 const _STARTS: Array[float] = [0.0, 2.1, 4.4, 1.3, 5.2, 3.6]
+## Bends the swells and varies their height, so they never form a grid. As in waves.gdshaderinc.
+const SWELL_BEND: float = 4.0
+const SWELL_VARY: float = 0.33
+const _SWELL_X: Vector4 = Vector4(29.0, -17.0, 37.0, -11.0)
+const _SWELL_Z: Vector4 = Vector4(13.0, 31.0, -25.0, -43.0)
+const _SWELL_STARTS: Vector4 = Vector4(0.0, 1.9, 4.1, 5.3)
+const _SWELL_MIX: Array[Vector4] = [Vector4(1.0, 0.5, 0.0, 0.0), Vector4(-0.5, 0.0, 1.0, 0.0), Vector4(0.0, -1.0, 0.0, 0.5),
+		Vector4(0.0, 0.5, 0.0, -1.0), Vector4(0.0, 0.0, -1.0, 0.5), Vector4(-1.0, 0.0, 0.0, -0.5)]
 
 var waves: PackedVector4Array = PackedVector4Array() ## Direction times wave number (x, z), height either way, phase now.
 var sharpness: float = 0.12
@@ -69,16 +77,21 @@ func height(x: float, z: float) -> float:
 func highest() -> float:
 	var most: float = shore.x
 	for w: Vector4 in waves:
-		most += w.z * (1.0 + sharpness)
+		most += w.z * (1.0 + sharpness) * (1.0 + SWELL_VARY * 1.5)
 	return most
 
 
 func _swell(x: float, z: float, depth: float) -> float:
 	var sum: float = 0.0
-	for w: Vector4 in waves:
+	var turn: Vector4 = ((x + world_wrap.x) * _SWELL_X + (z + world_wrap.y) * _SWELL_Z) * TAU / WRAP + _SWELL_STARTS
+	var broad: Vector4 = Vector4(sin(turn.x), sin(turn.y), sin(turn.z), sin(turn.w))
+	for i: int in COUNT:
+		var w: Vector4 = waves[i]
+		var bend: Vector4 = _SWELL_MIX[i]
 		var k: float = sqrt(w.x * w.x + w.y * w.y)
-		var angle: float = w.x * x + w.y * z + w.w
-		sum += w.z * smoothstep(0.0, 1.0, depth * k * 1.5) * (cos(angle) + sharpness * cos(2.0 * angle))
+		var angle: float = w.x * x + w.y * z + w.w + k * SWELL_BEND * bend.dot(broad)
+		var size: float = 1.0 + SWELL_VARY * Vector4(bend.w, bend.x, bend.y, bend.z).dot(broad)
+		sum += w.z * size * smoothstep(0.0, 1.0, depth * k * 1.5) * (cos(angle) + sharpness * cos(2.0 * angle))
 	return sum
 
 

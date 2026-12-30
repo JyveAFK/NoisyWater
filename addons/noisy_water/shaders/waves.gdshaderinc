@@ -8,6 +8,16 @@ const float SHORE_STEP = 0.05; // How far along the shore wave its slope is meas
 uniform vec4 waves[6]; // Direction times wave number (x, z), height either way (m), phase now.
 uniform float wave_sharpness = 0.12;
 
+// Six even waves would cross in a grid that shows from the air. So each one is bent, and made higher and lower from place to
+// place, by its own mix of four broad sines. Those repeat every 4096 m.
+const float SWELL_BEND = 4.0; // Metres a sine moves the waves.
+const float SWELL_VARY = 0.33; // How much of their height it changes.
+const vec4 SWELL_X = vec4(29.0, -17.0, 37.0, -11.0) * 0.00153398079;
+const vec4 SWELL_Z = vec4(13.0, 31.0, -25.0, -43.0) * 0.00153398079;
+const vec4 SWELL_STARTS = vec4(0.0, 1.9, 4.1, 5.3);
+const vec4 SWELL_MIX[6] = vec4[6](vec4(1.0, 0.5, 0.0, 0.0), vec4(-0.5, 0.0, 1.0, 0.0), vec4(0.0, -1.0, 0.0, 0.5),
+		vec4(0.0, 0.5, 0.0, -1.0), vec4(0.0, 0.0, -1.0, 0.5), vec4(-1.0, 0.0, 0.0, -0.5));
+
 uniform float swash_reach = 3.0; // The most metres the water runs up the beach.
 uniform vec4 shore; // Height (m), phase now, how fast the phase grows with sqrt(depth), depth where waves begin (m).
 
@@ -61,13 +71,24 @@ vec3 smooth_depth(vec2 at, float here) {
 // Swells: height, and slope in x and z. blur is the size (m) of detail that is too fine to draw here.
 vec3 swell(vec2 at, float depth, float blur) {
 	vec3 sum = vec3(0.0);
+	vec2 world = at + world_wrap;
+	vec4 turn = world.x * SWELL_X + world.y * SWELL_Z + SWELL_STARTS;
+	vec4 broad = sin(turn);
+	vec4 broad_x = cos(turn) * SWELL_X; // Its slopes.
+	vec4 broad_z = cos(turn) * SWELL_Z;
 	for (int i = 0; i < 6; i++) {
 		vec4 w = waves[i];
 		float k = length(w.xy);
 		float a = w.z * smoothstep(0.0, 1.0, depth * k * 1.5) * (1.0 - smoothstep(0.8, 2.5, blur * k));
-		float angle = dot(w.xy, at) + w.w;
-		sum.x += a * (cos(angle) + wave_sharpness * cos(2.0 * angle));
-		sum.yz -= a * (sin(angle) + 2.0 * wave_sharpness * sin(2.0 * angle)) * w.xy;
+		vec4 bend = SWELL_MIX[i];
+		vec4 vary = bend.wxyz * SWELL_VARY;
+		float angle = dot(w.xy, at) + w.w + k * SWELL_BEND * dot(bend, broad);
+		vec2 angle_grad = w.xy + k * SWELL_BEND * vec2(dot(bend, broad_x), dot(bend, broad_z));
+		float shape = cos(angle) + wave_sharpness * cos(2.0 * angle);
+		float size = 1.0 + dot(vary, broad);
+		sum.x += a * size * shape;
+		sum.yz -= a * size * (sin(angle) + 2.0 * wave_sharpness * sin(2.0 * angle)) * angle_grad;
+		sum.yz += a * shape * vec2(dot(vary, broad_x), dot(vary, broad_z));
 	}
 	return sum;
 }

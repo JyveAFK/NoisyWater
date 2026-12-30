@@ -126,14 +126,10 @@ void fragment() {
 	vec2 uv_a = mat2(vec2(0.875, -0.5), vec2(0.5, 0.875)) * uv + surface_time.xy;
 	vec2 uv_b = mat2(vec2(0.25, 0.5), vec2(-0.5, 0.25)) * uv - surface_time.yx;
 	vec2 uv_c = mat2(vec2(0.125, 0.125), vec2(-0.125, 0.125)) * uv + surface_time.yx;
-	vec4 patches;
-	float patch_blend;
-	find_patch(world, patches, patch_blend);
-	vec2 dx = dFdx(uv_a);
-	vec2 dy = dFdy(uv_a);
-	vec2 small = mix(textureGrad(detail_normal, uv_a + patches.xy, dx, dy).xy, textureGrad(detail_normal, uv_a + patches.zw, dx, dy).xy, patch_blend) - 0.5;
-	small += texture(detail_normal, uv_b).xy - 0.5;
-	small += (texture(detail_normal, uv_c).xy - 0.5) * 0.7;
+	// Each layer hides its own repeats too: from the air, hundreds of them are in view at once.
+	vec2 small = patched_slope(detail_normal, uv_a, world, 8.0);
+	small += patched_slope(detail_normal, uv_b, world + 1111.0, 16.0);
+	small += patched_slope(detail_normal, uv_c, world + 2222.0, 32.0) * 0.7;
 	small *= mix(0.55, 1.3, smoothstep(0.15, 0.85, patch_noise(world, 64.0))); // Smoother and rougher stretches, as wind leaves them.
 	float calm = smoothstep(-0.05, 0.5, depth);
 	slope += small * detail_strength * mix(0.4, 1.0, calm) * mix(1.0, 0.35, smoothstep(30.0, 600.0, away));
