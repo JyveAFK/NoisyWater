@@ -1,7 +1,7 @@
 #ifndef NOISY_WATER_PATTERNS
 #define NOISY_WATER_PATTERNS
-// Hides that textures repeat. The world is divided in soft-edged patches some 10 m across, and each reads the texture
-// from a place of its own. Layers are also turned against each other, by matrices of whole 256ths: that way a
+// Hides that textures repeat. The world is divided in soft-edged patches, and each reads the texture from a place
+// of its own. Layers are also turned against each other, by matrices of whole 256ths: that way a
 // layer still fits where world positions wrap, at 4096 m.
 
 const mat2 TURN_A = mat2(vec2(0.21875, -0.125), vec2(0.125, 0.21875)); // 30 degrees, 4.0 m a repeat.
@@ -24,11 +24,21 @@ float patch_noise(vec2 world, float square) {
 	return mix(mix(patch_hash(i, wrap), patch_hash(i + ivec2(1, 0), wrap), f.x), mix(patch_hash(i + ivec2(0, 1), wrap), patch_hash(i + ivec2(1, 1), wrap), f.x), f.y);
 }
 
-// Two offsets into a texture, and how much of the second to use.
-void find_patch(vec2 world, out vec4 offsets, out float blend) {
-	float k = patch_noise(world, 8.0) * 8.0;
+// Two offsets into a texture, and how much of the second to use. square: as for patch_noise(); patches are about that size.
+void find_patch(vec2 world, float square, out vec4 offsets, out float blend) {
+	float k = patch_noise(world, square) * 8.0;
 	float i = floor(k);
 	offsets = fract(vec4(0.754877666, 0.569840291, 0.754877666, 0.569840291) * vec4(i, i, i + 1.0, i + 1.0));
 	blend = smoothstep(0.35, 0.65, k - i);
+}
+
+// The slope in a normal map, read in patches.
+vec2 patched_slope(sampler2D normals, vec2 uv, vec2 world, float square) {
+	vec4 offsets;
+	float blend;
+	find_patch(world, square, offsets, blend);
+	vec2 dx = dFdx(uv); // The offsets jump, so the size of a pixel must come from before them.
+	vec2 dy = dFdy(uv);
+	return mix(textureGrad(normals, uv + offsets.xy, dx, dy).xy, textureGrad(normals, uv + offsets.zw, dx, dy).xy, blend) - 0.5;
 }
 #endif

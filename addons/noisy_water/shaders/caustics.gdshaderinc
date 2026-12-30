@@ -11,7 +11,7 @@ float caustic_lines(sampler2D lines, vec2 uv, vec4 offsets, float blend, float l
 float caustic_light(sampler2D lines, vec2 at, vec4 time, float under, float away) {
 	vec4 offsets;
 	float blend;
-	find_patch(at, offsets, blend);
+	find_patch(at, 8.0, offsets, blend);
 	at += vec2(sin(at.y * 0.7992039 + time.x * TAU), sin(at.x * 0.7010292 + time.y * TAU)) * 0.25; // Lines bend and breathe.
 	float lod = max(log2(max(away, 0.1) * 0.2), 0.0) + clamp(under * 0.25 - 0.25, 0.0, 2.0);
 	float a = caustic_lines(lines, TURN_A * at + time.zw, offsets, blend, lod);
